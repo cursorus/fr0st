@@ -40,6 +40,14 @@ jobs:
             clean build \
             SYMROOT=build
 
+      - name: Check for libxpf.dylib
+        run: |
+          echo "=== Searching build output for libxpf.dylib ==="
+          find build/Release-iphoneos/Cyanide.app -iname "*libxpf*" || echo "NOT FOUND in app bundle"
+          echo "=== Searching whole repo for libxpf.dylib source ==="
+          find . -iname "*libxpf*" -not -path "*/build/*"
+
+
       - name: Package IPA
         run: |
           mkdir -p Payload
