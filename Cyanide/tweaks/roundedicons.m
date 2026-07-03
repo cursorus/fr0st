@@ -157,3 +157,9 @@ bool rounded_icons_stop_in_session(void)
     printf("[ROUNDED] stop cleared=%d\n", cleared);
     return cleared > 0;
 }
+
+void roundedicons_forget_remote_state(void)
+{
+    // No persistent RemoteCall state cached between sessions for this tweak.
+}
+
