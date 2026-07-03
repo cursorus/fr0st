@@ -13,3 +13,7 @@ bool rounded_icons_apply_in_session(float radiusMultiplier);
 
 /// Remove rounded corners (restore default).
 bool rounded_icons_stop_in_session(void);
+
+/// Drop any cached state before/after a SpringBoard restart (no-op: this tweak holds no persistent cross-session state).
+void roundedicons_forget_remote_state(void);
+
