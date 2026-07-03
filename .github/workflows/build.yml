@@ -52,8 +52,11 @@ jobs:
         run: |
           mkdir -p Payload
           cp -r build/Release-iphoneos/Cyanide.app Payload/
+          cp Cyanide/XPF/output/ios/libxpf.dylib Payload/Cyanide.app/libxpf.dylib
+          ldid -S Payload/Cyanide.app/libxpf.dylib
           zip -r Fr0st.ipa Payload
           rm -rf Payload
+
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
