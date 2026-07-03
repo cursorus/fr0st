@@ -157,3 +157,12 @@ bool rounded_icons_stop_in_session(void)
     printf("[ROUNDED] stop cleared=%d\n", cleared);
     return cleared > 0;
 }
+
+void roundedicons_forget_remote_state(void)
+{
+    // No persistent RemoteCall state is cached between sessions for this
+    // tweak (unlike statbar/nsbar/etc., which keep live-loop handles).
+    // This exists only so it can be wired into the shared cleanup table
+    // in SettingsViewController.m alongside the other tweaks.
+}
+
