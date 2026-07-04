@@ -1,0 +1,17 @@
+{
+  "name": "Fr0st Repo",
+  "identifier": "com.cursorus.fr0st.repo",
+  "apps": [
+    {
+      "name": "Fr0st",
+      "bundleIdentifier": "ЗАМЕНИ_НА_РЕАЛЬНЫЙ_CFBundleIdentifier",
+      "developerName": "cursorus",
+      "version": "0.1.0",
+      "versionDate": "2026-07-04T00:00:00Z",
+      "downloadURL": "https://github.com/cursorus/fr0st/releases/download/v0.1.0-beta/Fr0st.ipa",
+      "size": 0,
+      "localizedDescription": "Smooth corner radius for SpringBoard icons + tweak suite.",
+      "iconURL": "https://raw.githubusercontent.com/cursorus/fr0st/main/icon.png"
+    }
+  ]
+}
