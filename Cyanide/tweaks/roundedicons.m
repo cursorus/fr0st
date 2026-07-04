@@ -12,7 +12,6 @@
 #import "sb_walk.h"
 #import "../TaskRop/RemoteCall.h"
 
-
 #import <Foundation/Foundation.h>
 #import <stdio.h>
 
@@ -20,54 +19,73 @@
 // iOS default icon corner = ~27%, Apple Watch = ~50% (full circle).
 static const float kRoundedDefaultMultiplier = 0.225f;
 
-// Badges (unread-count bubbles) are frequently added as a subview of
-// _iconImageView rather than as a sibling of it. Once we set
-// masksToBounds=YES on _iconImageView.layer to round the icon corners,
-// anything parented under it — including the badge — gets clipped too.
-// Fix: reparent the badge onto iconView itself (one level up), converting
-// its frame so it keeps the same on-screen position, then bring it to
-// the front so it still draws above the icon artwork.
-static bool rounded_detach_badge_from_clip(uint64_t iconView, uint64_t iiv)
+// Badges (unread-count bubbles) are private SBIconBadgeView instances
+// parented somewhere inside the icon view's hierarchy — often under
+// _iconImageView itself. Once we set masksToBounds=YES on that layer to
+// round the icon corners, anything parented under it, badge included,
+// gets clipped by the rounded-rect mask.
+//
+// Rather than guessing a private ivar/selector name for "where the badge
+// lives", find it the same reliable way the rest of this file finds icon
+// views: walk the subview tree for the known private class SBIconBadgeView
+// (stable across iOS versions), then reparent any badge that isn't already
+// a direct child of iconView up to iconView itself, preserving its
+// on-screen position via convertRect:toView:.
+static bool rounded_detach_badges_from_clip(uint64_t iconView)
 {
-    if (!r_is_objc_ptr(iconView) || !r_is_objc_ptr(iiv)) return false;
-    if (!r_responds_main(iconView, "_badgeView")) return false;
+    if (!r_is_objc_ptr(iconView)) return false;
 
-    uint64_t badge = r_msg2_main(iconView, "_badgeView", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(badge)) return false;
-    if (!r_responds_main(badge, "superview")) return false;
+    uint64_t badgeCls = r_class("SBIconBadgeView");
+    if (!r_is_objc_ptr(badgeCls)) return false;
 
-    uint64_t badgeSuperview = r_msg2_main(badge, "superview", 0, 0, 0, 0);
-    if (badgeSuperview != iiv) return true; // already not clipped by iiv; nothing to do
+    enum { BADGE_CAP = 4 };
+    uint64_t badges[BADGE_CAP];
+    int n = sb_collect_views(iconView, badgeCls, badges, BADGE_CAP);
+    if (n <= 0) return false;
 
-    if (!r_responds_main(badge, "frame") || !r_responds_main(iiv, "convertRect:toView:") ||
-        !r_responds_main(iconView, "addSubview:") || !r_responds_main(iconView, "bringSubviewToFront:")) {
-        return false;
-    }
+    bool movedAny = false;
+    for (int i = 0; i < n; i++) {
+        uint64_t badge = badges[i];
+        if (!r_is_objc_ptr(badge)) continue;
+        if (!r_responds_main(badge, "superview")) continue;
 
-    struct { double x, y, w, h; } badgeFrame = {0};
-    if (!r_msg2_main_struct_ret(badge, "frame",
-            &badgeFrame, sizeof(badgeFrame),
-            NULL, 0, NULL, 0, NULL, 0, NULL, 0)) {
-        return false;
-    }
+        uint64_t badgeSuperview = r_msg2_main(badge, "superview", 0, 0, 0, 0);
+        if (badgeSuperview == iconView) continue; // already outside any clipped subview
 
-    // Convert badge frame from iiv's coordinate space into iconView's space.
-    struct { double x, y, w, h; } convertedFrame = {0};
-    if (!r_msg2_main_struct_ret(iiv, "convertRect:toView:",
+        if (!r_is_objc_ptr(badgeSuperview) ||
+            !r_responds_main(badge, "frame") ||
+            !r_responds_main(badgeSuperview, "convertRect:toView:") ||
+            !r_responds_main(iconView, "addSubview:") ||
+            !r_responds_main(iconView, "bringSubviewToFront:")) {
+            continue;
+        }
+
+        struct { double x, y, w, h; } badgeFrame = {0};
+        if (!r_msg2_main_struct_ret(badge, "frame",
+                &badgeFrame, sizeof(badgeFrame),
+                NULL, 0, NULL, 0, NULL, 0, NULL, 0)) {
+            continue;
+        }
+
+        // Convert badge frame from its current superview's coordinate
+        // space into iconView's space so it lands in the same visual spot.
+        struct { double x, y, w, h; } convertedFrame = {0};
+        if (!r_msg2_main_struct_ret(badgeSuperview, "convertRect:toView:",
+                &convertedFrame, sizeof(convertedFrame),
+                &badgeFrame, sizeof(badgeFrame),
+                &iconView, sizeof(iconView), NULL, 0, NULL, 0)) {
+            continue;
+        }
+
+        r_msg2_main(iconView, "addSubview:", badge, 0, 0, 0);
+        r_msg2_main_raw(badge, "setFrame:",
             &convertedFrame, sizeof(convertedFrame),
-            &badgeFrame, sizeof(badgeFrame),
-            &iconView, sizeof(iconView), NULL, 0, NULL, 0)) {
-        return false;
+            NULL, 0, NULL, 0, NULL, 0);
+        r_msg2_main(iconView, "bringSubviewToFront:", badge, 0, 0, 0);
+        movedAny = true;
     }
 
-    // Move the badge to iconView, then restore its frame in the new space.
-    r_msg2_main(iconView, "addSubview:", badge, 0, 0, 0);
-    r_msg2_main_raw(badge, "setFrame:",
-        &convertedFrame, sizeof(convertedFrame),
-        NULL, 0, NULL, 0, NULL, 0);
-    r_msg2_main(iconView, "bringSubviewToFront:", badge, 0, 0, 0);
-
-    return true;
+    return movedAny;
 }
 
 static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
@@ -81,9 +99,9 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
     }
     if (!r_is_objc_ptr(iiv)) return false;
 
-    // Pull the badge out from under _iconImageView BEFORE clipping, so it
-    // isn't cut off by masksToBounds below.
-    rounded_detach_badge_from_clip(iconView, iiv);
+    // Pull any badge out from under whatever it's parented under BEFORE
+    // clipping, so it isn't cut off by masksToBounds below.
+    rounded_detach_badges_from_clip(iconView);
 
     // Get the layer of _iconImageView.
     if (!r_responds_main(iiv, "layer")) return false;
