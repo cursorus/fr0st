@@ -99,37 +99,90 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
     }
     if (!r_is_objc_ptr(iiv)) return false;
 
-    // Pull any badge out from under whatever it's parented under BEFORE
-    // clipping, so it isn't cut off by masksToBounds below.
-    rounded_detach_badges_from_clip(iconView);
-
-    // Get the layer of _iconImageView.
     if (!r_responds_main(iiv, "layer")) return false;
     uint64_t layer = r_msg2_main(iiv, "layer", 0, 0, 0, 0);
     if (!r_is_objc_ptr(layer)) return false;
 
-    // Read current bounds to calculate radius from actual icon width.
+    // _iconImageView's own .bounds is often padded larger than the actual
+    // icon artwork — that extra margin is where the badge/accessory view
+    // visually overlaps. Clipping the FULL bounds (what we did before) also
+    // clips that overlap margin, deforming/cutting the badge even though
+    // the badge itself is a sibling view (SBIconView's _accessoryView), not
+    // a subview of _iconImageView.
+    //
+    // SBIconView exposes -_frameForVisibleImage, the precise rect (in
+    // iconView's own coordinate space) that bounds just the rendered icon
+    // artwork, excluding that overlap margin. Prefer masking to that rect
+    // (converted into iiv's coordinate space) instead of iiv's full bounds.
     struct { double x, y, w, h; } bounds = {0};
-    double width = 60.0; // fallback
-    if (r_responds_main(layer, "bounds") &&
+    bool haveBounds = r_responds_main(layer, "bounds") &&
         r_msg2_main_struct_ret(layer, "bounds",
             &bounds, sizeof(bounds),
             NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
-        bounds.w > 1.0) {
-        width = bounds.w;
+        bounds.w > 1.0;
+    if (!haveBounds) return false;
+
+    struct { double x, y, w, h; } clipRect = bounds; // fallback: full bounds
+    if (r_responds_main(iconView, "_frameForVisibleImage") &&
+        r_responds_main(iconView, "convertRect:toView:")) {
+        struct { double x, y, w, h; } visibleFrame = {0};
+        if (r_msg2_main_struct_ret(iconView, "_frameForVisibleImage",
+                &visibleFrame, sizeof(visibleFrame),
+                NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
+            visibleFrame.w > 1.0 && visibleFrame.h > 1.0) {
+            struct { double x, y, w, h; } convertedFrame = {0};
+            if (r_msg2_main_struct_ret(iconView, "convertRect:toView:",
+                    &convertedFrame, sizeof(convertedFrame),
+                    &visibleFrame, sizeof(visibleFrame),
+                    &iiv, sizeof(iiv), NULL, 0, NULL, 0) &&
+                convertedFrame.w > 1.0 && convertedFrame.h > 1.0) {
+                clipRect = convertedFrame;
+            }
+        }
     }
 
-    double radius = width * (double)multiplier;
+    double radius = clipRect.w * (double)multiplier;
 
-    // Apply cornerRadius.
-    if (!r_responds_main(layer, "setCornerRadius:")) return false;
-    r_msg2_main_raw(layer, "setCornerRadius:",
-        &radius, sizeof(radius),
-        NULL, 0, NULL, 0, NULL, 0);
+    // Build a rounded-rect mask sized to clipRect (not necessarily the full
+    // layer bounds) and assign it as layer.mask, rather than blanket
+    // cornerRadius+masksToBounds on the whole layer. This only clips the
+    // icon artwork itself, leaving the badge overlap margin untouched.
+    uint64_t maskLayerCls = r_class("CAShapeLayer");
+    if (!r_is_objc_ptr(maskLayerCls) || !r_responds_main(maskLayerCls, "layer")) {
+        // Fallback to the old blanket approach if CAShapeLayer is somehow
+        // unavailable — better a slightly-clipped badge than no rounding.
+        if (!r_responds_main(layer, "setCornerRadius:")) return false;
+        r_msg2_main_raw(layer, "setCornerRadius:",
+            &radius, sizeof(radius), NULL, 0, NULL, 0, NULL, 0);
+        if (r_responds_main(layer, "setMasksToBounds:")) {
+            r_msg2_main(layer, "setMasksToBounds:", 1, 0, 0, 0);
+        }
+        return true;
+    }
 
-    // masksToBounds must be YES or cornerRadius has no visible effect.
-    if (r_responds_main(layer, "setMasksToBounds:")) {
-        r_msg2_main(layer, "setMasksToBounds:", 1, 0, 0, 0);
+    uint64_t maskLayer = r_msg2_main(maskLayerCls, "layer", 0, 0, 0, 0);
+    if (!r_is_objc_ptr(maskLayer)) return false;
+
+    if (r_responds_main(maskLayer, "setFrame:")) {
+        r_msg2_main_raw(maskLayer, "setFrame:",
+            &clipRect, sizeof(clipRect), NULL, 0, NULL, 0, NULL, 0);
+    }
+    if (r_responds_main(maskLayer, "setCornerRadius:")) {
+        r_msg2_main_raw(maskLayer, "setCornerRadius:",
+            &radius, sizeof(radius), NULL, 0, NULL, 0, NULL, 0);
+    }
+    // Fill color just needs to be opaque for the mask to work; any solid
+    // color works since only the alpha channel of a mask layer is used.
+    if (r_responds_main(maskLayer, "setBackgroundColor:")) {
+        // NULL == no explicit color object; CAShapeLayer/CALayer defaults
+        // to an opaque black backingstore fill which is exactly what a mask
+        // layer needs (opaque where content should show through).
+    }
+
+    if (r_responds_main(layer, "setMask:")) {
+        r_msg2_main(layer, "setMask:", maskLayer, 0, 0, 0);
+    } else {
+        return false;
     }
 
     return true;
