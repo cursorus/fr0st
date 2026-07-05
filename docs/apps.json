@@ -6,10 +6,10 @@
       "name": "Fr0st",
       "bundleIdentifier": "com.zeroxjf.ios-cyanide1",
       "developerName": "cursorus",
-      "version": "0.1.40",
-      "versionDate": "2026-07-04T21:33:26Z",
-      "downloadURL": "https://github.com/cursorus/fr0st/releases/download/v0.1.40-beta/Fr0st.ipa",
-      "size": 6987469,
+      "version": "0.1.42",
+      "versionDate": "2026-07-05T21:44:05Z",
+      "downloadURL": "https://github.com/cursorus/fr0st/releases/download/v0.1.42-beta/Fr0st.ipa",
+      "size": 6988073,
       "localizedDescription": "Smooth corner radius for SpringBoard icons + tweak suite.",
       "iconURL": "https://raw.githubusercontent.com/cursorus/fr0st/main/icon.png"
     }
