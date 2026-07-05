@@ -19,6 +19,16 @@
 // iOS default icon corner = ~27%, Apple Watch = ~50% (full circle).
 static const float kRoundedDefaultMultiplier = 0.225f;
 
+// CGRect-shaped struct used for all RemoteCall struct-return/struct-arg
+// traffic in this file. A single named type is required here: two separately
+// declared `struct { double x,y,w,h; }` anonymous structs are DIFFERENT C
+// types even with identical layout, so assigning one to another (e.g.
+// clipRect = bounds;) is a compile error. Using one named typedef everywhere
+// avoids that.
+typedef struct {
+    double x, y, w, h;
+} RICGRect;
+
 // Badges (unread-count bubbles) are private SBIconBadgeView instances
 // parented somewhere inside the icon view's hierarchy — often under
 // _iconImageView itself. Once we set masksToBounds=YES on that layer to
@@ -60,7 +70,7 @@ static bool rounded_detach_badges_from_clip(uint64_t iconView)
             continue;
         }
 
-        struct { double x, y, w, h; } badgeFrame = {0};
+        RICGRect badgeFrame = {0};
         if (!r_msg2_main_struct_ret(badge, "frame",
                 &badgeFrame, sizeof(badgeFrame),
                 NULL, 0, NULL, 0, NULL, 0, NULL, 0)) {
@@ -69,7 +79,7 @@ static bool rounded_detach_badges_from_clip(uint64_t iconView)
 
         // Convert badge frame from its current superview's coordinate
         // space into iconView's space so it lands in the same visual spot.
-        struct { double x, y, w, h; } convertedFrame = {0};
+        RICGRect convertedFrame = {0};
         if (!r_msg2_main_struct_ret(badgeSuperview, "convertRect:toView:",
                 &convertedFrame, sizeof(convertedFrame),
                 &badgeFrame, sizeof(badgeFrame),
@@ -99,6 +109,12 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
     }
     if (!r_is_objc_ptr(iiv)) return false;
 
+    // Defense-in-depth: if a badge/accessory view somehow IS parented under
+    // _iconImageView on this iOS version, pull it out before we mask iiv's
+    // layer at all — the mask below only covers _frameForVisibleImage, but
+    // an unlucky badge position could still fall inside that region.
+    rounded_detach_badges_from_clip(iconView);
+
     if (!r_responds_main(iiv, "layer")) return false;
     uint64_t layer = r_msg2_main(iiv, "layer", 0, 0, 0, 0);
     if (!r_is_objc_ptr(layer)) return false;
@@ -114,7 +130,7 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
     // iconView's own coordinate space) that bounds just the rendered icon
     // artwork, excluding that overlap margin. Prefer masking to that rect
     // (converted into iiv's coordinate space) instead of iiv's full bounds.
-    struct { double x, y, w, h; } bounds = {0};
+    RICGRect bounds = {0};
     bool haveBounds = r_responds_main(layer, "bounds") &&
         r_msg2_main_struct_ret(layer, "bounds",
             &bounds, sizeof(bounds),
@@ -122,15 +138,15 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
         bounds.w > 1.0;
     if (!haveBounds) return false;
 
-    struct { double x, y, w, h; } clipRect = bounds; // fallback: full bounds
+    RICGRect clipRect = bounds; // fallback: full bounds
     if (r_responds_main(iconView, "_frameForVisibleImage") &&
         r_responds_main(iconView, "convertRect:toView:")) {
-        struct { double x, y, w, h; } visibleFrame = {0};
+        RICGRect visibleFrame = {0};
         if (r_msg2_main_struct_ret(iconView, "_frameForVisibleImage",
                 &visibleFrame, sizeof(visibleFrame),
                 NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
             visibleFrame.w > 1.0 && visibleFrame.h > 1.0) {
-            struct { double x, y, w, h; } convertedFrame = {0};
+            RICGRect convertedFrame = {0};
             if (r_msg2_main_struct_ret(iconView, "convertRect:toView:",
                     &convertedFrame, sizeof(convertedFrame),
                     &visibleFrame, sizeof(visibleFrame),
