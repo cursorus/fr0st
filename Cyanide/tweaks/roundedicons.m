@@ -29,74 +29,9 @@ typedef struct {
     double x, y, w, h;
 } RICGRect;
 
-// Badges (unread-count bubbles) are private SBIconBadgeView instances
-// parented somewhere inside the icon view's hierarchy — often under
-// _iconImageView itself. Once we set masksToBounds=YES on that layer to
-// round the icon corners, anything parented under it, badge included,
-// gets clipped by the rounded-rect mask.
-//
-// Rather than guessing a private ivar/selector name for "where the badge
-// lives", find it the same reliable way the rest of this file finds icon
-// views: walk the subview tree for the known private class SBIconBadgeView
-// (stable across iOS versions), then reparent any badge that isn't already
-// a direct child of iconView up to iconView itself, preserving its
-// on-screen position via convertRect:toView:.
-static bool rounded_detach_badges_from_clip(uint64_t iconView)
-{
-    if (!r_is_objc_ptr(iconView)) return false;
-
-    uint64_t badgeCls = r_class("SBIconBadgeView");
-    if (!r_is_objc_ptr(badgeCls)) return false;
-
-    enum { BADGE_CAP = 4 };
-    uint64_t badges[BADGE_CAP];
-    int n = sb_collect_views(iconView, badgeCls, badges, BADGE_CAP);
-    if (n <= 0) return false;
-
-    bool movedAny = false;
-    for (int i = 0; i < n; i++) {
-        uint64_t badge = badges[i];
-        if (!r_is_objc_ptr(badge)) continue;
-        if (!r_responds_main(badge, "superview")) continue;
-
-        uint64_t badgeSuperview = r_msg2_main(badge, "superview", 0, 0, 0, 0);
-        if (badgeSuperview == iconView) continue; // already outside any clipped subview
-
-        if (!r_is_objc_ptr(badgeSuperview) ||
-            !r_responds_main(badge, "frame") ||
-            !r_responds_main(badgeSuperview, "convertRect:toView:") ||
-            !r_responds_main(iconView, "addSubview:") ||
-            !r_responds_main(iconView, "bringSubviewToFront:")) {
-            continue;
-        }
-
-        RICGRect badgeFrame = {0};
-        if (!r_msg2_main_struct_ret(badge, "frame",
-                &badgeFrame, sizeof(badgeFrame),
-                NULL, 0, NULL, 0, NULL, 0, NULL, 0)) {
-            continue;
-        }
-
-        // Convert badge frame from its current superview's coordinate
-        // space into iconView's space so it lands in the same visual spot.
-        RICGRect convertedFrame = {0};
-        if (!r_msg2_main_struct_ret(badgeSuperview, "convertRect:toView:",
-                &convertedFrame, sizeof(convertedFrame),
-                &badgeFrame, sizeof(badgeFrame),
-                &iconView, sizeof(iconView), NULL, 0, NULL, 0)) {
-            continue;
-        }
-
-        r_msg2_main(iconView, "addSubview:", badge, 0, 0, 0);
-        r_msg2_main_raw(badge, "setFrame:",
-            &convertedFrame, sizeof(convertedFrame),
-            NULL, 0, NULL, 0, NULL, 0);
-        r_msg2_main(iconView, "bringSubviewToFront:", badge, 0, 0, 0);
-        movedAny = true;
-    }
-
-    return movedAny;
-}
+// TODO: badge clipping fix needs a real on-device subview-hierarchy dump
+// for iOS 18.5 (see QuickLoader introspection tool) before attempting
+// another private-API-guessing pass here.
 
 static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
 {
@@ -109,96 +44,38 @@ static bool rounded_apply_to_iconview(uint64_t iconView, float multiplier)
     }
     if (!r_is_objc_ptr(iiv)) return false;
 
-    // Defense-in-depth: if a badge/accessory view somehow IS parented under
-    // _iconImageView on this iOS version, pull it out before we mask iiv's
-    // layer at all — the mask below only covers _frameForVisibleImage, but
-    // an unlucky badge position could still fall inside that region.
-    rounded_detach_badges_from_clip(iconView);
+    // NOTE: badge clipping is a known open issue (badge gets cut at the
+    // rounded corner). Fixing it properly needs a real on-device dump of
+    // SBIconView's subview hierarchy on this iOS version — guessing private
+    // class/ivar names from old header dumps has cost more RemoteCall budget
+    // than it's worth and previously caused a hang here. Reverted to the
+    // minimal-call version below until the introspection tool gives us real
+    // data. Do not add extra RemoteCall round-trips per icon without
+    // checking the call budget first — 4 pages × ~18-40 icons exhausts it.
 
     if (!r_responds_main(iiv, "layer")) return false;
     uint64_t layer = r_msg2_main(iiv, "layer", 0, 0, 0, 0);
     if (!r_is_objc_ptr(layer)) return false;
 
-    // _iconImageView's own .bounds is often padded larger than the actual
-    // icon artwork — that extra margin is where the badge/accessory view
-    // visually overlaps. Clipping the FULL bounds (what we did before) also
-    // clips that overlap margin, deforming/cutting the badge even though
-    // the badge itself is a sibling view (SBIconView's _accessoryView), not
-    // a subview of _iconImageView.
-    //
-    // SBIconView exposes -_frameForVisibleImage, the precise rect (in
-    // iconView's own coordinate space) that bounds just the rendered icon
-    // artwork, excluding that overlap margin. Prefer masking to that rect
-    // (converted into iiv's coordinate space) instead of iiv's full bounds.
     RICGRect bounds = {0};
-    bool haveBounds = r_responds_main(layer, "bounds") &&
+    double width = 60.0; // fallback
+    if (r_responds_main(layer, "bounds") &&
         r_msg2_main_struct_ret(layer, "bounds",
             &bounds, sizeof(bounds),
             NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
-        bounds.w > 1.0;
-    if (!haveBounds) return false;
-
-    RICGRect clipRect = bounds; // fallback: full bounds
-    if (r_responds_main(iconView, "_frameForVisibleImage") &&
-        r_responds_main(iconView, "convertRect:toView:")) {
-        RICGRect visibleFrame = {0};
-        if (r_msg2_main_struct_ret(iconView, "_frameForVisibleImage",
-                &visibleFrame, sizeof(visibleFrame),
-                NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
-            visibleFrame.w > 1.0 && visibleFrame.h > 1.0) {
-            RICGRect convertedFrame = {0};
-            if (r_msg2_main_struct_ret(iconView, "convertRect:toView:",
-                    &convertedFrame, sizeof(convertedFrame),
-                    &visibleFrame, sizeof(visibleFrame),
-                    &iiv, sizeof(iiv), NULL, 0, NULL, 0) &&
-                convertedFrame.w > 1.0 && convertedFrame.h > 1.0) {
-                clipRect = convertedFrame;
-            }
-        }
+        bounds.w > 1.0) {
+        width = bounds.w;
     }
 
-    double radius = clipRect.w * (double)multiplier;
+    double radius = width * (double)multiplier;
 
-    // Build a rounded-rect mask sized to clipRect (not necessarily the full
-    // layer bounds) and assign it as layer.mask, rather than blanket
-    // cornerRadius+masksToBounds on the whole layer. This only clips the
-    // icon artwork itself, leaving the badge overlap margin untouched.
-    uint64_t maskLayerCls = r_class("CAShapeLayer");
-    if (!r_is_objc_ptr(maskLayerCls) || !r_responds_main(maskLayerCls, "layer")) {
-        // Fallback to the old blanket approach if CAShapeLayer is somehow
-        // unavailable — better a slightly-clipped badge than no rounding.
-        if (!r_responds_main(layer, "setCornerRadius:")) return false;
-        r_msg2_main_raw(layer, "setCornerRadius:",
-            &radius, sizeof(radius), NULL, 0, NULL, 0, NULL, 0);
-        if (r_responds_main(layer, "setMasksToBounds:")) {
-            r_msg2_main(layer, "setMasksToBounds:", 1, 0, 0, 0);
-        }
-        return true;
-    }
+    if (!r_responds_main(layer, "setCornerRadius:")) return false;
+    r_msg2_main_raw(layer, "setCornerRadius:",
+        &radius, sizeof(radius),
+        NULL, 0, NULL, 0, NULL, 0);
 
-    uint64_t maskLayer = r_msg2_main(maskLayerCls, "layer", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(maskLayer)) return false;
-
-    if (r_responds_main(maskLayer, "setFrame:")) {
-        r_msg2_main_raw(maskLayer, "setFrame:",
-            &clipRect, sizeof(clipRect), NULL, 0, NULL, 0, NULL, 0);
-    }
-    if (r_responds_main(maskLayer, "setCornerRadius:")) {
-        r_msg2_main_raw(maskLayer, "setCornerRadius:",
-            &radius, sizeof(radius), NULL, 0, NULL, 0, NULL, 0);
-    }
-    // Fill color just needs to be opaque for the mask to work; any solid
-    // color works since only the alpha channel of a mask layer is used.
-    if (r_responds_main(maskLayer, "setBackgroundColor:")) {
-        // NULL == no explicit color object; CAShapeLayer/CALayer defaults
-        // to an opaque black backingstore fill which is exactly what a mask
-        // layer needs (opaque where content should show through).
-    }
-
-    if (r_responds_main(layer, "setMask:")) {
-        r_msg2_main(layer, "setMask:", maskLayer, 0, 0, 0);
-    } else {
-        return false;
+    if (r_responds_main(layer, "setMasksToBounds:")) {
+        r_msg2_main(layer, "setMasksToBounds:", 1, 0, 0, 0);
     }
 
     return true;
