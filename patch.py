@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-fr0st UI patch
-Usage: python3 patch.py /path/to/Cyanide/
+fr0st UI patch (С автопоиском папки проекта)
+Usage: python3 patch.py .
 """
 import re, sys, os
 
@@ -10,6 +10,25 @@ if len(sys.argv) < 2:
     sys.exit(1)
 
 ROOT = sys.argv[1].rstrip("/")
+
+# Умный автопоиск: если передана точка, ищем где лежит Base.lproj
+if ROOT == ".":
+    print("Ищем папку проекта...")
+    found_root = None
+    for dirpath, dirnames, filenames in os.walk("."):
+        # Игнорируем скрытые папки гита
+        if ".git" in dirpath:
+            continue
+        if "Base.lproj" in dirnames:
+            found_root = dirpath
+            break
+    
+    if found_root:
+        ROOT = found_root
+        print(f" Найдена папка проекта: {ROOT}")
+    else:
+        print("  !! Ошибка: Не удалось найти папки 'Base.lproj' внутри репозитория.")
+        sys.exit(1)
 
 def read(path):
     with open(path, "r", encoding="utf-8") as f:
@@ -199,7 +218,6 @@ m = patch(m,
     "quickloader-open-sources branch")
 
 # ── Баннер-картинка вверху Settings ──────────────────────────────────────────
-# Добавляем ПОСЛЕ блока кнопки Respring в конце viewDidLoad
 BANNER_ANCHOR = (
     "        self.navigationItem.rightBarButtonItem = respringItem;\n"
     "    }\n"
@@ -211,12 +229,8 @@ BANNER_INSERT = (
     "        self.navigationItem.rightBarButtonItem = respringItem;\n"
     "    }\n"
     "    // ── Banner image (fr0st_banner) ─────────────────────────────────\n"
-    "    // Картинку положи в Assets.xcassets → New Image Set → имя «fr0st_banner»\n"
-    "    // Рекомендуемый размер: полная ширина экрана × любая высота.\n"
-    "    // Высоту меняй через kFr0stBannerHeight ниже (в points).\n"
-    "    // Если картинки нет — ничего не происходит, краша нет.\n"
     "    if (!self.detailMode) {\n"
-    "        static const CGFloat kFr0stBannerHeight = 100.0; // <── МЕНЯЙ ЗДЕСЬ\n"
+    "        static const CGFloat kFr0stBannerHeight = 100.0;\n"
     "        UIImage *banner = [UIImage imageNamed:@\"fr0st_banner\"];\n"
     "        if (banner) {\n"
     "            UIImageView *biv = [[UIImageView alloc] initWithFrame:\n"
@@ -246,8 +260,4 @@ sc = patch(sc,
     "comment")
 write(sc_path, sc)
 
-print("\nдоне. Xcode → Product → Clean Build Folder → Build")
-print("\nБАННЕР:")
-print("  1. Assets.xcassets → New Image Set → имя: fr0st_banner")
-print("  2. Высота: kFr0stBannerHeight в SettingsViewController.m → viewDidLoad")
-print("  3. Нет картинки = нет краша\n")
+print("\nГотово!")
