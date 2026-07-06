@@ -4,6 +4,7 @@
 //
 
 #import "SettingsViewController.h"
+#import "LogViewController.h"
 #import "VPhoneDebug.h"
 #import "kexploit/kexploit_opa334.h"
 #import "tweaks/sbcustomizer.h"
@@ -7725,6 +7726,7 @@ typedef NS_ENUM(NSInteger, SettingsSection) {
 typedef NS_ENUM(NSInteger, RootSection) {
     RootSectionChangelog = 0,
     RootSectionActions,
+    RootSectionLog,
     RootSectionTweakBundles,
     RootSectionInDev,
     RootSectionSystemBundles,
@@ -8165,7 +8167,6 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
     }
 
     [rows addObject:@{ @"kind": @"button", @"action": @"quickloader-run-js", @"title": @"Select .js File" }];
-    [rows addObject:@{ @"kind": @"button", @"action": @"quickloader-open-sources", @"title": @"Browse Sources" }];
 
     if (filename) {
         [rows addObject:@{ @"kind": @"button", @"action": @"quickloader-clear",
@@ -8222,7 +8223,6 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"button"];
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"warning"];
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"bundle"];
-    [self installInstallerReturnButtonIfNeeded];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(remoteCallStateDidChange:)
                                                  name:kSettingsRemoteCallStateDidChangeNotification
@@ -8244,6 +8244,19 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
                                                                          action:@selector(navRespringTapped)];
         respringItem.accessibilityLabel = @"Respring";
         self.navigationItem.rightBarButtonItem = respringItem;
+    }
+    // ── Banner image (fr0st_banner) ─────────────────────────────────
+    if (!self.detailMode) {
+        static const CGFloat kFr0stBannerHeight = 100.0;
+        UIImage *banner = [UIImage imageNamed:@"fr0st_banner"];
+        if (banner) {
+            UIImageView *biv = [[UIImageView alloc] initWithFrame:
+                CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, kFr0stBannerHeight)];
+            biv.image = banner;
+            biv.contentMode = UIViewContentModeScaleAspectFit;
+            biv.clipsToBounds = YES;
+            self.tableView.tableHeaderView = biv;
+        }
     }
 }
 
@@ -8290,58 +8303,6 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.tableView reloadData];
     });
-}
-
-- (void)installInstallerReturnButtonIfNeeded
-{
-    if (!self.installerReturnPackageName) return;
-
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17.0 weight:UIImageSymbolWeightSemibold];
-    UIImage *chevron = [UIImage systemImageNamed:@"chevron.backward" withConfiguration:cfg];
-    [btn setImage:chevron forState:UIControlStateNormal];
-    [btn setTitle:[@" " stringByAppendingString:self.installerReturnPackageName] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightRegular];
-    btn.tintColor = self.view.tintColor;
-    btn.contentEdgeInsets = UIEdgeInsetsMake(0, 0, 0, 4);
-    [btn addTarget:self action:@selector(returnToInstaller) forControlEvents:UIControlEventTouchUpInside];
-    [btn sizeToFit];
-
-    UIBarButtonItem *backItem = [[UIBarButtonItem alloc] initWithCustomView:btn];
-    self.navigationItem.leftBarButtonItem = backItem;
-    self.navigationItem.hidesBackButton = YES;
-}
-
-- (void)returnToInstaller
-{
-    UITabBarController *tab = self.tabBarController;
-    UINavigationController *settingsNav = self.navigationController;
-    NSUInteger installerIdx = NSNotFound;
-    for (NSUInteger i = 0; i < tab.viewControllers.count; i++) {
-        UIViewController *vc = tab.viewControllers[i];
-        if ([vc.tabBarItem.title isEqualToString:@"Packages"] ||
-            [vc.tabBarItem.title isEqualToString:@"Installer"]) {
-            installerIdx = i;
-            break;
-        }
-    }
-    [settingsNav popToRootViewControllerAnimated:NO];
-    if (installerIdx != NSNotFound) {
-        tab.selectedIndex = installerIdx;
-    }
-}
-
-- (void)selectBottomTabNamed:(NSString *)title
-{
-    UITabBarController *tab = self.tabBarController;
-    if (![tab isKindOfClass:UITabBarController.class]) return;
-    for (NSUInteger i = 0; i < tab.viewControllers.count; i++) {
-        UIViewController *vc = tab.viewControllers[i];
-        if ([vc.tabBarItem.title isEqualToString:title]) {
-            tab.selectedIndex = i;
-            return;
-        }
-    }
 }
 
 - (void)dealloc
@@ -9209,6 +9170,7 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
             return self.changelogExpanded ? n + 2 : 1;
         }
         case RootSectionActions:        return 4;
+        case RootSectionLog:            return 1;
         case RootSectionTweakBundles:   return (NSInteger)self.tweakBundleRows.count;
         case RootSectionInDev:         return (NSInteger)self.inDevBundleRows.count;
         case RootSectionSystemBundles:  return (NSInteger)self.systemBundleRows.count;
@@ -9225,6 +9187,7 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
     switch ((RootSection)section) {
         case RootSectionChangelog:      return self.changelogExpanded ? @"What's New" : nil;
         case RootSectionActions:        return @"Quick Actions";
+        case RootSectionLog:            return @"Log";
         case RootSectionTweakBundles:   return self.tweakBundleRows.count   > 0 ? @"Tweaks" : nil;
         case RootSectionInDev:         return self.inDevBundleRows.count   > 0 ? @"In Development" : nil;
         case RootSectionSystemBundles:  return self.systemBundleRows.count  > 0 ? @"System" : nil;
@@ -11076,6 +11039,17 @@ void cyanide_present_contact(UIViewController *host)
                 }
                 return [self buildChangelogCellAtRow:indexPath.row tableView:tableView];
             }
+            case RootSectionLog: {
+                UITableViewCell *lc = [tableView dequeueReusableCellWithIdentifier:@"bundle"];
+                if (!lc) lc = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"bundle"];
+                lc.imageView.image = [SettingsViewController iconBadgeWithSymbol:@"terminal" color:UIColor.systemGreenColor size:29.0];
+                lc.textLabel.text = @"Log";
+                lc.textLabel.font = [UIFont systemFontOfSize:17.0];
+                lc.textLabel.textColor = UIColor.labelColor;
+                lc.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                lc.selectionStyle = UITableViewCellSelectionStyleDefault;
+                return lc;
+            }
             case RootSectionActions:
                 indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
                 break;
@@ -12646,6 +12620,12 @@ void cyanide_present_contact(UIViewController *host)
                 }
                 return;
             }
+            case RootSectionLog: {
+                LogViewController *lvc = [[LogViewController alloc] init];
+                lvc.title = @"Log";
+                [self.navigationController pushViewController:lvc animated:YES];
+                return;
+            }
             case RootSectionActions:
                 indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
                 break;
@@ -13369,9 +13349,6 @@ void cyanide_present_contact(UIViewController *host)
             dp.delegate = self;
             [self presentViewController:dp animated:YES completion:nil];
             return;
-        } else if ([action isEqualToString:@"quickloader-open-sources"]) {
-            [self selectBottomTabNamed:@"Sources"];
-            return;
         } else if ([action isEqualToString:@"quickloader-clear"]) {
             NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
             [d removeObjectForKey:@"QuickLoaderSourceScriptName"];
@@ -13420,7 +13397,8 @@ void cyanide_present_contact(UIViewController *host)
         NSString *action = row[@"action"];
 
         if ([action isEqualToString:@"repotweaks-open-manager"]) {
-            [self selectBottomTabNamed:@"Sources"];
+            RepoManagerController *rv = [[RepoManagerController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            [self.navigationController pushViewController:rv animated:YES];
         }
         return;
     }
@@ -13455,7 +13433,7 @@ void cyanide_present_contact(UIViewController *host)
 
 - (NSArray<NSDictionary *> *)repoTweaksRows {
     return @[
-        @{ @"kind": @"button", @"action": @"repotweaks-open-manager", @"title": @"📦 Open Sources Tab" }
+        @{ @"kind": @"button", @"action": @"repotweaks-open-manager", @"title": @"Manage Repositories" }
     ];
 }
 

@@ -20,8 +20,6 @@
                         <color key="barTintColor" white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
                     </tabBar>
                     <connections>
-                        <segue destination="InsNv001" kind="relationship" relationship="viewControllers" id="InsSg001"/>
-                        <segue destination="LogNv001" kind="relationship" relationship="viewControllers" id="LogSg001"/>
                         <segue destination="8yM-QB-lo1" kind="relationship" relationship="viewControllers" id="gfn-Ak-FfH"/>
                     </connections>
                 </tabBarController>
@@ -63,75 +61,8 @@
             </objects>
             <point key="canvasLocation" x="8909" y="-404"/>
         </scene>
-        <!--Packages-->
-        <scene sceneID="InsScNav">
-            <objects>
-                <navigationController id="InsNv001" userLabel="Packages" sceneMemberID="viewController">
-                    <tabBarItem key="tabBarItem" title="Packages" image="shippingbox.fill" catalog="system" id="InsTb001"/>
-                    <navigationBar key="navigationBar" contentMode="scaleToFill" barStyle="black" id="InsNb001">
-                        <rect key="frame" x="0.0" y="118" width="393" height="54"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                    </navigationBar>
-                    <connections>
-                        <segue destination="InsTv001" kind="relationship" relationship="rootViewController" id="InsSg002"/>
-                    </connections>
-                </navigationController>
-                <placeholder placeholderIdentifier="IBFirstResponder" id="InsFr001" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="8079" y="-750"/>
-        </scene>
-        <!--Packages-->
-        <scene sceneID="InsScTv">
-            <objects>
-                <tableViewController id="InsTv001" customClass="PackagesViewController" sceneMemberID="viewController">
-                    <tableView key="view" clipsSubviews="YES" contentMode="scaleToFill" alwaysBounceVertical="YES" dataMode="prototypes" style="insetGrouped" separatorStyle="default" rowHeight="-1" sectionHeaderHeight="-1" sectionFooterHeight="-1" id="InsTbl001">
-                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
-                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" systemColor="systemGroupedBackgroundColor"/>
-                    </tableView>
-                    <navigationItem key="navigationItem" title="Packages" id="InsNi001"/>
-                </tableViewController>
-                <placeholder placeholderIdentifier="IBFirstResponder" id="InsFr002" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="8909" y="-750"/>
-        </scene>
-        <!--Log-->
-        <scene sceneID="LogScNav">
-            <objects>
-                <navigationController id="LogNv001" userLabel="Log" sceneMemberID="viewController">
-                    <tabBarItem key="tabBarItem" title="Log" image="terminal" catalog="system" id="LogTb001"/>
-                    <navigationBar key="navigationBar" contentMode="scaleToFill" barStyle="black" id="LogNb001">
-                        <rect key="frame" x="0.0" y="118" width="393" height="54"/>
-                        <autoresizingMask key="autoresizingMask"/>
-                    </navigationBar>
-                    <connections>
-                        <segue destination="LogVc001" kind="relationship" relationship="rootViewController" id="LogSg002"/>
-                    </connections>
-                </navigationController>
-                <placeholder placeholderIdentifier="IBFirstResponder" id="LogFr001" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="8079" y="-220"/>
-        </scene>
-        <!--Log-->
-        <scene sceneID="LogScVc">
-            <objects>
-                <viewController id="LogVc001" customClass="LogViewController" sceneMemberID="viewController">
-                    <view key="view" contentMode="scaleToFill" id="LogVw001">
-                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
-                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" red="0.02" green="0.05" blue="0.06" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                        <viewLayoutGuide key="safeArea" id="LogSa001"/>
-                    </view>
-                    <navigationItem key="navigationItem" title="Log" id="LogNi001"/>
-                </viewController>
-                <placeholder placeholderIdentifier="IBFirstResponder" id="LogFr002" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="8909" y="-220"/>
-        </scene>
     </scenes>
     <resources>
         <image name="gear" catalog="system" width="128" height="122"/>
-        <image name="shippingbox.fill" catalog="system" width="128" height="113"/>
-        <image name="terminal" catalog="system" width="128" height="106"/>
     </resources>
 </document>
