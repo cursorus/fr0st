@@ -1,0 +1,32 @@
+name: Apply UI Patch
+
+on:
+  workflow_dispatch: # Эта строка добавляет кнопку ручного запуска в интерфейсе GitHub
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    
+    steps:
+      # 1. Скачиваем код твоего репозитория на сервер GitHub
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # 2. Настраиваем окружение Python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      # 3. Запускаем наш скрипт. Точка (.) означает текущую папку репозитория
+      - name: Run Patch Script
+        run: python3 patch.py .
+
+      # 4. Сохраняем измененные файлы обратно в твой гитхаб
+      - name: Commit and Push Changes
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "Применен патч интерфейса fr0st" || echo "Нет изменений для коммита"
+          git push
