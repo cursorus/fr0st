@@ -9153,9 +9153,30 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
 
 #pragma mark - Table data
 
+- (NSArray<NSDictionary *> *)flatSectionDescriptors
+{
+    // Flat layout: no more drill-down "bundle" tiles. Each tweak/system
+    // bundle becomes its own real table section, in the same order the old
+    // root list showed the tiles (Changelog, Actions, Log, tweaks, In
+    // Development, system bundles, About).
+    NSMutableArray<NSDictionary *> *out = [NSMutableArray array];
+    [out addObject:@{@"root": @(RootSectionChangelog)}];
+    [out addObject:@{@"root": @(RootSectionActions)}];
+    [out addObject:@{@"root": @(RootSectionLog)}];
+    for (NSDictionary *bundle in self.tweakBundleRows) {
+        [out addObject:@{@"bundle": bundle}];
+    }
+    [out addObject:@{@"root": @(RootSectionInDev)}];
+    for (NSDictionary *bundle in self.systemBundleRows) {
+        [out addObject:@{@"bundle": bundle}];
+    }
+    [out addObject:@{@"root": @(RootSectionAbout)}];
+    return out;
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
 {
-    return self.detailMode ? 1 : RootSectionCount;
+    return self.detailMode ? 1 : (NSInteger)self.flatSectionDescriptors.count;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -9163,36 +9184,38 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
     if (self.detailMode) {
         return (NSInteger)[self rowsForSection:self.underlyingSection].count;
     }
-    switch ((RootSection)section) {
+    NSDictionary *descriptor = self.flatSectionDescriptors[section];
+    NSDictionary *bundle = descriptor[@"bundle"];
+    if (bundle) {
+        return (NSInteger)[self rowsForSection:[bundle[@"section"] integerValue]].count;
+    }
+    switch ((RootSection)[descriptor[@"root"] integerValue]) {
         case RootSectionChangelog: {
             NSInteger n = (NSInteger)settings_changelog_entries().count;
             if (n == 0) return 0;
             return self.changelogExpanded ? n + 2 : 1;
         }
-        case RootSectionActions:        return 4;
-        case RootSectionLog:            return 1;
-        case RootSectionTweakBundles:   return (NSInteger)self.tweakBundleRows.count;
-        case RootSectionInDev:         return (NSInteger)self.inDevBundleRows.count;
-        case RootSectionSystemBundles:  return (NSInteger)self.systemBundleRows.count;
-        case RootSectionAbout:          return 6;
-        case RootSectionWarning:        return 0;
-        case RootSectionCount:          return 0;
+        case RootSectionActions:  return 4;
+        case RootSectionLog:      return 1;
+        case RootSectionInDev:   return (NSInteger)self.inDevBundleRows.count;
+        case RootSectionAbout:    return 6;
+        default:                 return 0;
     }
-    return 0;
 }
 
 - (NSString *)settingsRootSectionTitle:(NSInteger)section
 {
     if (self.detailMode) return nil;
-    switch ((RootSection)section) {
-        case RootSectionChangelog:      return self.changelogExpanded ? @"What's New" : nil;
-        case RootSectionActions:        return @"Quick Actions";
-        case RootSectionLog:            return @"Log";
-        case RootSectionTweakBundles:   return self.tweakBundleRows.count   > 0 ? @"Tweaks" : nil;
-        case RootSectionInDev:         return self.inDevBundleRows.count   > 0 ? @"In Development" : nil;
-        case RootSectionSystemBundles:  return self.systemBundleRows.count  > 0 ? @"System" : nil;
-        case RootSectionAbout:          return @"About";
-        default:                        return nil;
+    NSDictionary *descriptor = self.flatSectionDescriptors[section];
+    NSDictionary *bundle = descriptor[@"bundle"];
+    if (bundle) return bundle[@"title"];
+    switch ((RootSection)[descriptor[@"root"] integerValue]) {
+        case RootSectionChangelog: return self.changelogExpanded ? @"What's New" : nil;
+        case RootSectionActions:   return @"Quick Actions";
+        case RootSectionLog:       return @"Log";
+        case RootSectionInDev:    return self.inDevBundleRows.count > 0 ? @"In Development" : nil;
+        case RootSectionAbout:     return @"About";
+        default:                  return nil;
     }
 }
 
@@ -9205,13 +9228,21 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
-    if (!self.detailMode) {
-        if ((RootSection)section == RootSectionInDev && self.inDevBundleRows.count > 0) {
-            return @"These entries are not installable because they do not work yet. They remain visible so the unfinished settings/source paths are discoverable for anyone who wants to continue them.";
+    NSInteger s;
+    if (self.detailMode) {
+        s = self.underlyingSection;
+    } else {
+        NSDictionary *descriptor = self.flatSectionDescriptors[section];
+        NSDictionary *bundle = descriptor[@"bundle"];
+        if (bundle) {
+            s = [bundle[@"section"] integerValue];
+        } else {
+            if ((RootSection)[descriptor[@"root"] integerValue] == RootSectionInDev && self.inDevBundleRows.count > 0) {
+                return @"These entries are not installable because they do not work yet. They remain visible so the unfinished settings/source paths are discoverable for anyone who wants to continue them.";
+            }
+            return nil;
         }
-        return nil;
     }
-    NSInteger s = self.underlyingSection;
     if (s == SectionLaunch) {
         return @"kexploit_opa334 runs once per app lifetime. Keep Alive applies only while Cyanide is minimized; an App Switcher kill still terminates the process.";
     }
@@ -9301,11 +9332,13 @@ static _CyanideMailDelegate *_cyanide_mail_delegate(void) {
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
 {
     if (!self.detailMode) {
-        if ((RootSection)section == RootSectionWarning) return CGFLOAT_MIN;
-        if ((RootSection)section == RootSectionChangelog     && settings_changelog_entries().count == 0) return CGFLOAT_MIN;
-        if ((RootSection)section == RootSectionTweakBundles  && self.tweakBundleRows.count  == 0) return CGFLOAT_MIN;
-        if ((RootSection)section == RootSectionInDev        && self.inDevBundleRows.count  == 0) return CGFLOAT_MIN;
-        if ((RootSection)section == RootSectionSystemBundles && self.systemBundleRows.count == 0) return CGFLOAT_MIN;
+        NSDictionary *descriptor = self.flatSectionDescriptors[section];
+        NSDictionary *bundle = descriptor[@"bundle"];
+        if (!bundle) {
+            RootSection root = (RootSection)[descriptor[@"root"] integerValue];
+            if (root == RootSectionChangelog && settings_changelog_entries().count == 0) return CGFLOAT_MIN;
+            if (root == RootSectionInDev    && self.inDevBundleRows.count == 0) return CGFLOAT_MIN;
+        }
     }
     return 46.0;
 }
@@ -11022,47 +11055,47 @@ void cyanide_present_contact(UIViewController *host)
     NSIndexPath *dequeuePath = indexPath;
 
     if (!self.detailMode) {
-        switch ((RootSection)indexPath.section) {
-            case RootSectionWarning:
-                indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionWarning];
-                break;
-            case RootSectionChangelog: {
-                if (!self.changelogExpanded) {
-                    return [self buildChangelogCollapsedCellInTableView:tableView];
+        NSDictionary *descriptor = self.flatSectionDescriptors[indexPath.section];
+        NSDictionary *bundle = descriptor[@"bundle"];
+        if (bundle) {
+            indexPath = [NSIndexPath indexPathForRow:indexPath.row
+                                            inSection:[bundle[@"section"] integerValue]];
+        } else {
+            switch ((RootSection)[descriptor[@"root"] integerValue]) {
+                case RootSectionChangelog: {
+                    if (!self.changelogExpanded) {
+                        return [self buildChangelogCollapsedCellInTableView:tableView];
+                    }
+                    NSInteger entryCount = (NSInteger)settings_changelog_entries().count;
+                    if (indexPath.row == entryCount) {
+                        return [self buildChangelogFooterCellInTableView:tableView];
+                    }
+                    if (indexPath.row > entryCount) {
+                        return [self buildChangelogCollapseCellInTableView:tableView];
+                    }
+                    return [self buildChangelogCellAtRow:indexPath.row tableView:tableView];
                 }
-                NSInteger entryCount = (NSInteger)settings_changelog_entries().count;
-                if (indexPath.row == entryCount) {
-                    return [self buildChangelogFooterCellInTableView:tableView];
+                case RootSectionLog: {
+                    UITableViewCell *lc = [tableView dequeueReusableCellWithIdentifier:@"bundle"];
+                    if (!lc) lc = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"bundle"];
+                    lc.imageView.image = [SettingsViewController iconBadgeWithSymbol:@"terminal" color:UIColor.systemGreenColor size:29.0];
+                    lc.textLabel.text = @"Log";
+                    lc.textLabel.font = [UIFont systemFontOfSize:17.0];
+                    lc.textLabel.textColor = UIColor.labelColor;
+                    lc.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                    lc.selectionStyle = UITableViewCellSelectionStyleDefault;
+                    return lc;
                 }
-                if (indexPath.row > entryCount) {
-                    return [self buildChangelogCollapseCellInTableView:tableView];
-                }
-                return [self buildChangelogCellAtRow:indexPath.row tableView:tableView];
+                case RootSectionActions:
+                    indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
+                    break;
+                case RootSectionInDev:
+                    return [self buildInDevCellWithRow:self.inDevBundleRows[indexPath.row] tableView:tableView];
+                case RootSectionAbout:
+                    return [self buildAboutCellAtRow:indexPath.row tableView:tableView];
+                default:
+                    return [[UITableViewCell alloc] init];
             }
-            case RootSectionLog: {
-                UITableViewCell *lc = [tableView dequeueReusableCellWithIdentifier:@"bundle"];
-                if (!lc) lc = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"bundle"];
-                lc.imageView.image = [SettingsViewController iconBadgeWithSymbol:@"terminal" color:UIColor.systemGreenColor size:29.0];
-                lc.textLabel.text = @"Log";
-                lc.textLabel.font = [UIFont systemFontOfSize:17.0];
-                lc.textLabel.textColor = UIColor.labelColor;
-                lc.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-                lc.selectionStyle = UITableViewCellSelectionStyleDefault;
-                return lc;
-            }
-            case RootSectionActions:
-                indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
-                break;
-            case RootSectionTweakBundles:
-                return [self buildBundleCellWithRow:self.tweakBundleRows[indexPath.row] tableView:tableView];
-            case RootSectionInDev:
-                return [self buildInDevCellWithRow:self.inDevBundleRows[indexPath.row] tableView:tableView];
-            case RootSectionSystemBundles:
-                return [self buildBundleCellWithRow:self.systemBundleRows[indexPath.row] tableView:tableView];
-            case RootSectionAbout:
-                return [self buildAboutCellAtRow:indexPath.row tableView:tableView];
-            case RootSectionCount:
-                return [[UITableViewCell alloc] init];
         }
     } else {
         indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:self.underlyingSection];
@@ -12600,68 +12633,60 @@ void cyanide_present_contact(UIViewController *host)
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
     if (!self.detailMode) {
-        switch ((RootSection)indexPath.section) {
-            case RootSectionWarning:
-                return;
-            case RootSectionChangelog: {
-                if (!self.changelogExpanded) {
-                    self.changelogExpanded = YES;
-                    [tableView reloadSections:[NSIndexSet indexSetWithIndex:RootSectionChangelog]
-                             withRowAnimation:UITableViewRowAnimationAutomatic];
+        NSDictionary *descriptor = self.flatSectionDescriptors[indexPath.section];
+        NSDictionary *bundle = descriptor[@"bundle"];
+        if (bundle) {
+            indexPath = [NSIndexPath indexPathForRow:indexPath.row
+                                            inSection:[bundle[@"section"] integerValue]];
+        } else {
+            switch ((RootSection)[descriptor[@"root"] integerValue]) {
+                case RootSectionChangelog: {
+                    if (!self.changelogExpanded) {
+                        self.changelogExpanded = YES;
+                        [tableView reloadSections:[NSIndexSet indexSetWithIndex:indexPath.section]
+                                 withRowAnimation:UITableViewRowAnimationAutomatic];
+                        return;
+                    }
+                    NSInteger entryCount = (NSInteger)settings_changelog_entries().count;
+                    if (indexPath.row == entryCount) {
+                        [self openReleasesPage];
+                    } else if (indexPath.row > entryCount) {
+                        self.changelogExpanded = NO;
+                        [tableView reloadSections:[NSIndexSet indexSetWithIndex:indexPath.section]
+                                 withRowAnimation:UITableViewRowAnimationAutomatic];
+                    }
                     return;
                 }
-                NSInteger entryCount = (NSInteger)settings_changelog_entries().count;
-                if (indexPath.row == entryCount) {
-                    [self openReleasesPage];
-                } else if (indexPath.row > entryCount) {
-                    self.changelogExpanded = NO;
-                    [tableView reloadSections:[NSIndexSet indexSetWithIndex:RootSectionChangelog]
-                             withRowAnimation:UITableViewRowAnimationAutomatic];
+                case RootSectionLog: {
+                    LogViewController *lvc = [[LogViewController alloc] init];
+                    lvc.title = @"Log";
+                    [self.navigationController pushViewController:lvc animated:YES];
+                    return;
                 }
-                return;
-            }
-            case RootSectionLog: {
-                LogViewController *lvc = [[LogViewController alloc] init];
-                lvc.title = @"Log";
-                [self.navigationController pushViewController:lvc animated:YES];
-                return;
-            }
-            case RootSectionActions:
-                indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
-                break;
-            case RootSectionInDev:
-            case RootSectionTweakBundles:
-            case RootSectionSystemBundles: {
-                NSArray<NSDictionary *> *bundles = (RootSection)indexPath.section == RootSectionInDev
-                    ? self.inDevBundleRows
-                    : ((RootSection)indexPath.section == RootSectionTweakBundles
-                        ? self.tweakBundleRows
-                        : self.systemBundleRows);
-                NSDictionary *bundle = bundles[indexPath.row];
-                NSInteger underlying = [bundle[@"section"] integerValue];
-                NSString *pushTitle = bundle[@"title"];
-                SettingsViewController *detail = [[SettingsViewController alloc] initWithUnderlyingSection:underlying
-                                                                                              bundleTitle:pushTitle];
-                [self.navigationController pushViewController:detail animated:YES];
-                return;
-            }
-            case RootSectionAbout: {
-                switch (indexPath.row) {
-                    case 0: [self openTwitter]; break;
-                    case 1: {
-                        DocsViewController *docs = [[DocsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
-                        [self.navigationController pushViewController:docs animated:YES];
-                        break;
+                case RootSectionActions:
+                    indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:SectionActions];
+                    break;
+                case RootSectionInDev:
+                    // Informational only — same as before, these rows don't push anywhere.
+                    return;
+                case RootSectionAbout: {
+                    switch (indexPath.row) {
+                        case 0: [self openTwitter]; break;
+                        case 1: {
+                            DocsViewController *docs = [[DocsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+                            [self.navigationController pushViewController:docs animated:YES];
+                            break;
+                        }
+                        case 2: [self showAppIconPicker]; break;
+                        case 3: [self openViewLog]; break;
+                        case 4: [self openShareLog]; break;
+                        // Row 5: Auto-Upload — UISwitch handles it
                     }
-                    case 2: [self showAppIconPicker]; break;
-                    case 3: [self openViewLog]; break;
-                    case 4: [self openShareLog]; break;
-                    // Row 5: Auto-Upload — UISwitch handles it
+                    return;
                 }
-                return;
+                default:
+                    return;
             }
-            case RootSectionCount:
-                return;
         }
     } else {
         indexPath = [NSIndexPath indexPathForRow:indexPath.row inSection:self.underlyingSection];
@@ -13424,9 +13449,7 @@ void cyanide_present_contact(UIViewController *host)
         NSDictionary *row = [self rowsForSection:indexPath.section][indexPath.row];
         if ([row[@"kind"] isEqualToString:@"button"]) {
             settings_reset_sbc_defaults();
-            // In detail mode, SBC sits at table-view section 0.
-            [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:0]
-                          withRowAnimation:UITableViewRowAnimationNone];
+            [self reloadSectionOrAll:SectionSBC];
         }
     }
 }
