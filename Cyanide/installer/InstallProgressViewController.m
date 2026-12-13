@@ -5,7 +5,6 @@
 
 #import "InstallProgressViewController.h"
 #import "PackageQueue.h"
-#import "QueueReviewViewController.h"
 #import "../SettingsViewController.h"
 #import "../LogTextView.h"
 #import <sys/utsname.h>
@@ -199,24 +198,7 @@
 
 - (void)didTapDone
 {
-    UIViewController *presenter = self.presentingViewController;
-    UINavigationController *nav = [presenter isKindOfClass:UINavigationController.class]
-        ? (UINavigationController *)presenter
-        : presenter.navigationController;
-    [self dismissViewControllerAnimated:YES completion:^{
-        if (!nav) return;
-        NSMutableArray<__kindof UIViewController *> *stack = [nav.viewControllers mutableCopy];
-        NSInteger removed = 0;
-        for (NSInteger i = (NSInteger)stack.count - 1; i >= 0; i--) {
-            if ([stack[i] isKindOfClass:QueueReviewViewController.class]) {
-                [stack removeObjectAtIndex:i];
-                removed++;
-            }
-        }
-        if (removed > 0) {
-            [nav setViewControllers:stack animated:YES];
-        }
-    }];
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 @end
